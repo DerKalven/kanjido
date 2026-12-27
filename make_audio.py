@@ -22,7 +22,9 @@ def call(path,params=None,body=None,method='POST'):
 def styles():
     try: raw=json.loads(call('/speakers',method='GET'))
     except (urllib.error.URLError,OSError): sys.exit('VOICEVOX is not open. Open the VOICEVOX app, wait until it is ready, and try again.')
-    return [(s['id'],p['name'],s['name']) for p in raw for s in p['styles'] if s.get('type','talk')=='talk']
+    found=[(s['id'],p['name'],s['name']) for p in raw for s in p['styles'] if s.get('type','talk') in('talk','streaming_talk')]
+    if not found: sys.exit('VOICEVOX gave no speaking voices. Style types received: '+', '.join(sorted({str(s.get('type')) for p in raw for s in p['styles']}) or ['none']))
+    return found
 
 ROWS={v:s for v,s in zip('アイウエオ',['アカサタナハマヤラワガザダバパァャヮ','イキシチニヒミリギジヂビピィ','ウクスツヌフムユルグズヅブプゥュヴ','エケセテネヘメレゲゼデベペェ','オコソトノホモヨロヲゴゾドボポォョ'])}
 def vowel(c): return next((v for v,s in ROWS.items() if c in s),'')
@@ -69,6 +71,7 @@ def samples():
         for n,t in enumerate(SAMPLES):
             f='%d-%d.mp3'%(i,n); save(os.path.join(d,f),mp3(query(t,i),i,.95)); cells+='<p>%s<br><audio controls src="samples/%s"></audio></p>'%(t,f)
         rows.append('<section><h2>Voice %d: %s (%s)</h2>%s</section>'%(i,name,style,cells)); print('Voice',i,name,style)
+    if not rows: sys.exit('No voice samples were made. Voices available: '+', '.join(sorted({n for _,n,_ in styles()})))
     with open(os.path.join(HERE,'samples.html'),'w',encoding='utf-8') as f: f.write('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>KanjiDo voices</title><body style="font:18px sans-serif;max-width:600px;margin:20px auto">'+''.join(rows))
     print('Open samples.html and choose a voice number.')
 def make(voice,level,slow,limit,replace=False,minutes=0):
