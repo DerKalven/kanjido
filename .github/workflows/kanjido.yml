@@ -1,0 +1,69 @@
+name: KanjiDo
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What do you want to do?
+        type: choice
+        options: [listen to voice samples, record audio, update the website]
+      voice:
+        description: Voice number (only to record)
+        default: "8"
+      level:
+        description: Level (only to record)
+        type: choice
+        options: [N5, N4, N3, N2, N1, EXTRA]
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: kanjido
+  cancel-in-progress: false
+jobs:
+  kanjido:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      ACTION: ${{ inputs.action }}
+      VOICE: ${{ inputs.voice }}
+      LEVEL: ${{ inputs.level }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Get the audio recorded before
+        run: |
+          if git fetch --depth 1 origin audio; then mkdir -p audio && git archive FETCH_HEAD | tar -x -C audio; fi
+      - name: Start the voice program
+        if: inputs.action == 'listen to voice samples' || inputs.action == 'record audio'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" install -q lameenc
+          docker run -d -p 127.0.0.1:50021:50021 voicevox/voicevox_engine:cpu-latest
+          for i in $(seq 90); do curl -sf http://127.0.0.1:50021/version && exit 0; sleep 2; done
+          echo "The voice program did not start"; exit 1
+      - name: Make the samples
+        if: inputs.action == 'listen to voice samples'
+        run: '"$RUNNER_TEMP/venv/bin/python" make_audio.py samples'
+      - name: Record
+        if: inputs.action == 'record audio'
+        run: '"$RUNNER_TEMP/venv/bin/python" -u make_audio.py make --voice "$VOICE" --level "$LEVEL" --replace --minutes 300'
+      - name: Save the audio
+        if: inputs.action == 'record audio'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          cd audio && git init -q -b audio && git add -A
+          git -c user.name=KanjiDo -c user.email=kanjido@users.noreply.github.com commit -qm "Recorded audio"
+          git push -q --force "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" audio
+          rm -rf .git
+      - run: python3 build_site.py "$GITHUB_RUN_NUMBER"
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v5
